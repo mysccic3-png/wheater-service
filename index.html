@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>날씨 검색 · 오늘의 시간별 그래프</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-alt: #243449;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --border: #334155;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f1f5f9;
+        --card: #ffffff;
+        --card-alt: #f8fafc;
+        --text: #0f172a;
+        --muted: #64748b;
+        --accent: #0284c7;
+        --border: #e2e8f0;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px 16px 64px;
+    }
+    .wrap { max-width: 860px; margin: 0 auto; }
+    header { margin-bottom: 20px; }
+    h1 { font-size: 1.6rem; margin: 0 0 4px; }
+    .sub { color: var(--muted); font-size: 0.95rem; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0; }
+    input, button {
+      font: inherit;
+      padding: 12px 16px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+    }
+    input { flex: 1; min-width: 200px; }
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 18px 0; }
+    .card {
+      flex: 1; min-width: 130px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 14px; padding: 16px;
+    }
+    .card .label { color: var(--muted); font-size: 0.8rem; }
+    .card .value { font-size: 1.5rem; font-weight: 700; margin-top: 4px; }
+    .graph { margin: 20px 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); background: var(--card); }
+    .graph img { display: block; width: 100%; height: auto; }
+    .msg { padding: 40px; text-align: center; color: var(--muted); }
+    .err { color: #ef4444; }
+    footer { margin-top: 24px; text-align: center; color: var(--muted); font-size: 0.85rem; }
+    a { color: var(--accent); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>🌤️ 날씨 검색</h1>
+      <div class="sub">위치를 입력하면 오늘의 시간별 기온·강수량 그래프를 보여드려요 · Open-Meteo</div>
+    </header>
+
+    <form class="controls" id="form">
+      <input id="location" type="text" placeholder="예: 서울, 부산, 제주, Tokyo, Paris" autocomplete="off" />
+      <button id="submit" type="submit">검색</button>
+    </form>
+
+    <div id="cards" class="cards hidden">
+      <div class="card"><div class="label">위치</div><div class="value" id="c-label">-</div></div>
+      <div class="card"><div class="label">현재 기온</div><div class="value" id="c-now">-</div></div>
+      <div class="card"><div class="label">최고</div><div class="value" id="c-max">-</div></div>
+      <div class="card"><div class="label">최저</div><div class="value" id="c-min">-</div></div>
+    </div>
+
+    <div id="graph" class="graph hidden"><img id="graph-img" alt="시간별 기온 그래프" /></div>
+
+    <div id="msg" class="msg">위치를 입력하고 검색해 보세요.</div>
+
+    <footer>
+      데이터 제공: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>
+    </footer>
+  </div>
+
+  <script>
+    const form = document.getElementById("form");
+    const input = document.getElementById("location");
+    const submit = document.getElementById("submit");
+    const cards = document.getElementById("cards");
+    const graph = document.getElementById("graph");
+    const graphImg = document.getElementById("graph-img");
+    const msg = document.getElementById("msg");
+
+    function showMessage(text, isError = false) {
+      msg.textContent = text;
+      msg.className = "msg" + (isError ? " err" : "");
+      msg.classList.remove("hidden");
+    }
+
+    async function search(location) {
+      cards.classList.add("hidden");
+      graph.classList.add("hidden");
+      showMessage("불러오는 중…");
+      submit.disabled = true;
+      try {
+        const res = await fetch(`/api/weather?location=${encodeURIComponent(location)}`);
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || `서버 오류 (${res.status})`);
+
+        const s = data.summary;
+        document.getElementById("c-label").textContent = s.label;
+        document.getElementById("c-now").textContent = `${s.current.temperature.toFixed(1)}°C`;
+        document.getElementById("c-max").textContent = `${s.max.toFixed(1)}°C`;
+        document.getElementById("c-min").textContent = `${s.min.toFixed(1)}°C`;
+        cards.classList.remove("hidden");
+
+        graphImg.src = "data:image/png;base64," + data.image;
+        graph.classList.remove("hidden");
+        msg.classList.add("hidden");
+      } catch (err) {
+        showMessage("검색 실패: " + err.message, true);
+      } finally {
+        submit.disabled = false;
+      }
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const location = input.value.trim();
+      if (location) search(location);
+    });
+  </script>
+</body>
+</html>
